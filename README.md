@@ -63,4 +63,4 @@ ACP groups addons by these `.toc` fields:
 
 ## Credits
 
-ACP is by Sylvanaar, based on rMCP by Rophy and MCP by Saien. Search and grouping by Angelouss. Hour of Twilight changes by the Hour of Twilight team. Upstream: [sylvanaar/addon-control-panel](https://github.com/sylvanaar/addon-control-panel) (MIT licence).
+ACP is by Sylvanaar, based on rMCP by Rophy and MCP by Saien. Search and grouping by Angelouss. Hour of Twilight changes by [ReynoldsCahoon](https://github.com/ReynoldsCahoon). Upstream: [sylvanaar/addon-control-panel](https://github.com/sylvanaar/addon-control-panel) (MIT licence).
