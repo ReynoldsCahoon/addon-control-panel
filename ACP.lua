@@ -16,32 +16,140 @@ ACP.TAGS = {
     INTERFACE_MAX_ORG = "X-Compatible-With",
 }
 
+-- Reference to the ACP_Data saved variable table. Declared here (before any
+-- function that uses it) so every closure in this file shares the same
+-- upvalue instead of some early-defined functions falling back to a global.
+local savedVar
+
 -- Handle various annoying special case names
-function ACP:SpecialCaseName(name)
-	local partof = GetAddOnMetadata(name, ACP.TAGS.PART_OF)
+-- Known multi-part addon families that don't advertise X-Part-Of.
+-- Only names resolved through here (or through a manual override) are
+-- ever treated as "grouped" - an ordinary addon that merely happens to
+-- have an underscore in its folder name is left alone.
+ACP.GroupExceptions = {
+	["DBM-Core"] = "DBM",
+	["ShadowedUF_Options"] = "ShadowedUnitFrames",
+	["FishingBuddy"] = "Fishing Buddy",
+	["WeakAuras"] = "WeakAuras",
+	["WeakAurasOptions"] = "WeakAuras",
+	["WeakAurasTemplates"] = "WeakAuras",
+	["WeakAurasArchive"] = "WeakAuras",
+	["TellMeWhen"] = "TellMeWhen",
+	["TellMeWhen_Options"] = "TellMeWhen",
+	["Bagnon"] = "Bagnon",
+	["Bagnon_Config"] = "Bagnon",
+	["Bagnon_Forever"] = "Bagnon",
+	["MogIt"] = "MogIt",
+}
 
-	if partof ~= nil then
-		return partof.."_"..name
-	end
-
-	if name == "DBM-Core" then
+local function matchGroupExceptionPattern(name)
+	if name:match("^DBM%-") then
 		return "DBM"
-	elseif name:match("DBM%-") then
-		return name:gsub("DBM%-", "DBM_")
-	elseif name:match("CT_") then
-		return name:gsub("CT_", "CT-")
-	elseif name:sub(1,1) == "+" or name:sub(1,1) == "!" or name:sub(1,1) == "_" then
-		return name:sub(2,-1)
-	elseif name == "ShadowedUF_Options" then
-	    return "ShadowedUnitFrames_Options"
---	elseif name == "Auc-Advanced" then
---		return "Auc"
---	elseif name:match("Auc%-") then
---		return name:gsub("Auc%-", "Auc_")
---	elseif
+	elseif name:match("^CT_") then
+		return "CT"
+	elseif name:match("^MogIt_") then
+		return "MogIt"
+	end
+	return nil
+end
+
+--[[
+	Generic auto-detection for multi-part addon families that don't
+	declare X-Part-Of and aren't in the exception list. Folder names
+	(not display titles) are compared, since WoW addon suites almost
+	always follow "BaseName" + "BaseNameSuffix" as a literal folder-name
+	prefix - regardless of whether the suffix is joined with an
+	underscore/dash (MogIt_Cloth), a dot (_NPCScan.Overlay), or nothing
+	at all (TipTacOptions). A boundary right after the shared prefix
+	(anything that isn't a lowercase letter - underscore, dash, dot,
+	digit, or an uppercase letter starting the next word) is required so
+	"Grid" doesn't wrongly match an unrelated "Gridiron".
+
+	This needs to see every addon's folder name at once, so it's
+	computed as a cache built by BuildAutoFamilyMap() (called once per
+	addon-list reload) rather than derived one name at a time like the
+	other checks above.
+--]]
+local autoFamilyMap
+
+function ACP:BuildAutoFamilyMap()
+	autoFamilyMap = {}
+
+	local numAddons = GetNumAddOns()
+	local entries = {}
+	for i=1, numAddons do
+		local name = GetAddOnInfo(i)
+		if name then
+			-- Strip the same cosmetic leading markers SpecialCaseName
+			-- would strip, so "_NPCScan" and "_NPCScan.Overlay" compare
+			-- as "NPCScan" / "NPCScan.Overlay".
+			local bare = name:gsub("^[%+!_]", "")
+			table.insert(entries, {name = name, bare = bare})
+		end
 	end
 
-	return name
+	local usedAsBase = {}
+
+	for _, entry in ipairs(entries) do
+		local bestBase, bestLen = nil, -1
+		for _, other in ipairs(entries) do
+			if other.name ~= entry.name and #other.bare >= 4 and entry.bare ~= other.bare
+			   and entry.bare:sub(1, #other.bare) == other.bare then
+				local nextChar = entry.bare:sub(#other.bare+1, #other.bare+1)
+				if nextChar == "" or not nextChar:match("%l") then
+					if #other.bare > bestLen then
+						bestBase, bestLen = other.bare, #other.bare
+					end
+				end
+			end
+		end
+		if bestBase then
+			autoFamilyMap[entry.name] = bestBase
+			usedAsBase[bestBase] = true
+		end
+	end
+
+	-- Also fold each base addon into its own family, now that headers
+	-- are pure text labels and can't collide with a real addon's row.
+	for _, entry in ipairs(entries) do
+		if not autoFamilyMap[entry.name] and usedAsBase[entry.bare] then
+			autoFamilyMap[entry.name] = entry.bare
+		end
+	end
+end
+
+-- Returns (resolvedName, isGrouped). isGrouped is only true when we have
+-- solid evidence the addon is part of a family (X-Part-Of tag, a manual
+-- /acp group override, a known exception, or the auto-detected shared-
+-- title-prefix rule) - never inferred from a stray "_" in an arbitrary
+-- addon name.
+function ACP:SpecialCaseName(name)
+	if savedVar and savedVar.GroupOverrides and savedVar.GroupOverrides[name] then
+		return savedVar.GroupOverrides[name].."_"..name, true
+	end
+
+	local partof = GetAddOnMetadata(name, ACP.TAGS.PART_OF)
+	if partof ~= nil then
+		return partof.."_"..name, true
+	end
+
+	local exception = ACP.GroupExceptions[name] or matchGroupExceptionPattern(name)
+	if exception then
+		return exception.."_"..name, true
+	end
+
+	if not autoFamilyMap then
+		self:BuildAutoFamilyMap()
+	end
+	if autoFamilyMap[name] then
+		return autoFamilyMap[name].."_"..name, true
+	end
+
+	if name:sub(1,1) == "+" or name:sub(1,1) == "!" or name:sub(1,1) == "_" then
+		return name:sub(2,-1), false
+	end
+
+	return name, false
 end
 --==============
 -- Localization
@@ -167,6 +275,17 @@ ACP.masterAddonList = masterAddonList
 --]]
 local sortedAddonList = {}
 ACP.sortedAddonList = sortedAddonList
+
+-- Unfiltered copy of sortedAddonList (built by RebuildSortedAddonList) plus
+-- the current search text. sortedAddonList itself becomes the filtered view
+-- that AddonList_OnShow renders from. unfilteredAddonList always includes
+-- every addon (collapse-blind) so an active search can find matches
+-- hiding inside a collapsed group; collapsedViewList mirrors it but with
+-- collapsed categories' children left out, used when there's no active
+-- search.
+local unfilteredAddonList = {}
+local collapsedViewList = {}
+local searchFilter = ""
 
 --[[
 	addonListBuilders : a table of functions used to build masterAddonList
@@ -328,7 +447,6 @@ end
 --==============
 -- Reference to tables in saved variables
 --==============
-local savedVar
 local collapsedAddons
 
 
@@ -566,8 +684,11 @@ function ACP:OnLoad(this)
 --	} )
 
 	local title = "Addon Control Panel"
+	local forkVersion = GetAddOnMetadata(ACP_ADDON_NAME, "X-Fork-Version")
 	local version = GetAddOnMetadata(ACP_ADDON_NAME, "Version")
-	if version then
+	if forkVersion then
+		title = title.." ("..forkVersion..")"
+	elseif version then
 		version = ParseVersion(version)
 		title = title.." ("..version..")"
 	end
@@ -592,6 +713,7 @@ function ACP:OnEvent(this, event, arg1, arg2, arg3)
 		savedVar = ACP_Data
 
         savedVar.ProtectedAddons = savedVar.ProtectedAddons or { ["ACP"] = true }
+        savedVar.GroupOverrides = savedVar.GroupOverrides or {}
 
 		if not savedVar.collapsed then
 			savedVar.collapsed = {}
@@ -737,44 +859,142 @@ function ACP.SlashHandler(msg)
       	    ACP:Print(L["Recursive Enable is now %s"]:format(CLR:Bool(not savedVar.NoRecurse, tostring(not savedVar.NoRecurse))))
             return
         end
+
+        local cmd, rest = strsplit(" ", msg, 2)
+        cmd = cmd and cmd:lower()
+
+        if cmd == "group" and rest then
+            local addon, groupname = strsplit(" ", rest, 2)
+            if addon and groupname and groupname ~= "" then
+                savedVar.GroupOverrides = savedVar.GroupOverrides or {}
+                savedVar.GroupOverrides[addon] = groupname
+                ACP:Print(("Grouping '%s' under '%s'."):format(addon, groupname))
+                ACP:ReloadAddonList()
+            else
+                ACP:Print("Usage: /acp group <addonFolderName> <groupName>")
+            end
+            return
+        elseif cmd == "ungroup" and rest and rest ~= "" then
+            savedVar.GroupOverrides = savedVar.GroupOverrides or {}
+            if savedVar.GroupOverrides[rest] then
+                savedVar.GroupOverrides[rest] = nil
+                ACP:Print(("Removed group override for '%s'."):format(rest))
+                ACP:ReloadAddonList()
+            else
+                ACP:Print(("No group override set for '%s'."):format(rest))
+            end
+            return
+        elseif cmd == "groups" then
+            savedVar.GroupOverrides = savedVar.GroupOverrides or {}
+            local any = false
+            for addon, groupname in pairs(savedVar.GroupOverrides) do
+                ACP:Print(("%s -> %s"):format(addon, groupname))
+                any = true
+            end
+            if not any then
+                ACP:Print("No manual group overrides set.")
+            end
+            return
+        end
     end
 
 	ShowUIPanel(ACP_AddonList)
 end
 
-addonListBuilders[DEFAULT] = function()
-	for k in pairs(masterAddonList) do
-		masterAddonList[k] = nil
+-- Sorts addonIndexes in place so that addons belonging to the same family
+-- (per ACP:SpecialCaseName) sit next to each other, then returns a flat
+-- list with a category-header string inserted before each family's run.
+-- labelFn(addonIndex) supplies the secondary sort key (folder name, title,
+-- etc.) both within a family and for ungrouped addons.
+local function GroupByFamily(addonIndexes, labelFn)
+	table.sort(addonIndexes, function(a, b)
+		local nameA, groupedA = ACP:SpecialCaseName(GetAddOnInfo(a))
+		local nameB, groupedB = ACP:SpecialCaseName(GetAddOnInfo(b))
+		local famA = groupedA and strsplit("_", nameA, 2) or labelFn(a)
+		local famB = groupedB and strsplit("_", nameB, 2) or labelFn(b)
+
+		if famA:lower() ~= famB:lower() then
+			return famA:lower() < famB:lower()
+		end
+		return labelFn(a):lower() < labelFn(b):lower()
+	end)
+
+	local flat = {}
+	local prevFamily = ""
+	for _, addonIndex in ipairs(addonIndexes) do
+		local name, grouped = ACP:SpecialCaseName(GetAddOnInfo(addonIndex))
+		local family = grouped and strsplit("_", name, 2) or ""
+
+		if family:lower() ~= prevFamily:lower() then
+			if family ~= "" then
+				table.insert(flat, family)
+			elseif prevFamily ~= "" then
+				table.insert(flat, "")
+			end
+			prevFamily = family
+		end
+		table.insert(flat, addonIndex)
 	end
-	local numAddons = GetNumAddOns()
-	for i=1, numAddons do
-		table.insert(masterAddonList, i)
+	return flat
+end
+
+-- Turns a flat list mixing addon indexes and string category-header
+-- markers (as produced by GroupByFamily) into the nested masterAddonList
+-- structure the renderer expects. "" pops back out to the root level.
+local function BuildNestedList(target, flatList)
+	for k in pairs(target) do
+		target[k] = nil
 	end
-	for i=1, NUM_BLIZZARD_ADDONS do
-		table.insert(masterAddonList, numAddons+i)
+	local currPos = target
+	for _, entry in ipairs(flatList) do
+		if type(entry) == 'string' then
+			if entry == "" then
+				currPos = target
+			else
+				local t = {}
+				t.category = entry
+				table.insert(target, t)
+				currPos = t
+			end
+		else
+			table.insert(currPos, entry)
+		end
 	end
 end
 
-addonListBuilders[TITLES] = function()
-	for k in pairs(masterAddonList) do
-		masterAddonList[k] = nil
-	end
-
+addonListBuilders[DEFAULT] = function()
 	local numAddons = GetNumAddOns()
+	local list = {}
 	for i=1, numAddons do
-		table.insert(masterAddonList, i)
+		table.insert(list, i)
 	end
 
-	-- Sort the addon list by Ace2 Categories.
-	table.sort(masterAddonList, function(a, b)
-		local _, nameA = GetAddOnInfo(a)
-		local _, nameB = GetAddOnInfo(b)
-		return formattitle(nameA) < formattitle(nameB)
-	end )
+	local flat = GroupByFamily(list, function(idx) return (GetAddOnInfo(idx)) end)
 
 	for i=1, NUM_BLIZZARD_ADDONS do
-		table.insert(masterAddonList, numAddons+i)
+		table.insert(flat, numAddons+i)
 	end
+
+	BuildNestedList(masterAddonList, flat)
+end
+
+addonListBuilders[TITLES] = function()
+	local numAddons = GetNumAddOns()
+	local list = {}
+	for i=1, numAddons do
+		table.insert(list, i)
+	end
+
+	local flat = GroupByFamily(list, function(idx)
+		local _, title = GetAddOnInfo(idx)
+		return formattitle(title)
+	end)
+
+	for i=1, NUM_BLIZZARD_ADDONS do
+		table.insert(flat, numAddons+i)
+	end
+
+	BuildNestedList(masterAddonList, flat)
 end
 
 addonListBuilders[ACE2] = function()
@@ -981,19 +1201,21 @@ addonListBuilders[GROUP_BY_NAME] = function()
 		local nameB = GetAddOnInfo(b)
 
 		local catA, catB
+		local groupedA, groupedB
 
-		nameA, nameB =  ACP:SpecialCaseName(nameA),  ACP:SpecialCaseName(nameB)
+		nameA, groupedA = ACP:SpecialCaseName(nameA)
+		nameB, groupedB = ACP:SpecialCaseName(nameB)
 
-		if nameA:find("_") then
-			catA, nameA  = strsplit("_", nameA)
+		if groupedA then
+			catA, nameA  = strsplit("_", nameA, 2)
 		else
-			catA, nameA  = nameA
+			catA, nameA  = nameA, nameA
 		end
 
-		if nameB:find("_") then
-			catB, nameB  = strsplit("_", nameB)
+		if groupedB then
+			catB, nameB  = strsplit("_", nameB, 2)
 		else
-			catB, nameB  = nameB
+			catB, nameB  = nameB, nameB
 		end
 
 		if catA:lower() == catB:lower() then
@@ -1011,17 +1233,19 @@ addonListBuilders[GROUP_BY_NAME] = function()
 	local t2 = t
 	t = {}
 	for i, addonIndex in ipairs(t2) do
-	    name = ACP:SpecialCaseName(GetAddOnInfo(addonIndex))
+	    local grouped
+	    name, grouped = ACP:SpecialCaseName(GetAddOnInfo(addonIndex))
 
 	    local acecategory = GetAddOnMetadata(addonIndex, "X-Category")
 
 		if acecategory == "Library" and not ACP:IsAddOnProtected(name) then
 		    table.insert(libs, addonIndex)
         else
-    		local category, content = strsplit("_", name)
-    		if not content then
-    		    content = category
-    			category = ""
+    		local category, content
+    		if grouped then
+    		    category, content = strsplit("_", name, 2)
+    		else
+    		    category, content = "", name
     		end
     		if category:lower() ~= prevCategory:lower() then
     			table.insert(t, category)
@@ -1092,6 +1316,8 @@ end
 
 
 function ACP:ReloadAddonList()
+
+	self:BuildAutoFamilyMap()
 
  	local builder = savedVar.sorter
 	if not builder then
@@ -1361,29 +1587,116 @@ end
 -- Rebuild sortedAddonList from masterAddonList
 
 function ACP:RebuildSortedAddonList()
-	for k in pairs(sortedAddonList) do
-		sortedAddonList[k] = nil
+	for k in pairs(unfilteredAddonList) do
+		unfilteredAddonList[k] = nil
+	end
+	for k in pairs(collapsedViewList) do
+		collapsedViewList[k] = nil
 	end
 
 	for i, addon in ipairs(masterAddonList) do
 		if type(addon) == 'table' then
 			local category = addon.category
 			if category then
-				table.insert(sortedAddonList, category)
+				table.insert(unfilteredAddonList, category)
+				table.insert(collapsedViewList, category)
+			end
+			for j, subAddon in ipairs(addon) do
+				table.insert(unfilteredAddonList, subAddon)
 			end
 			if not category or not collapsedAddons[category] then
 				for j, subAddon in ipairs(addon) do
-					table.insert(sortedAddonList, subAddon)
+					table.insert(collapsedViewList, subAddon)
 				end
 			end
 		else
 			--addon = GetAddonIndex(addon)
-			table.insert(sortedAddonList, addon)
+			table.insert(unfilteredAddonList, addon)
+			table.insert(collapsedViewList, addon)
 		end
 	end
 
+	self:ApplySearchFilter()
+
 --	ACP.masterAddonList = masterAddonList
 --	ACP.sortedAddonList = sortedAddonList
+end
+
+-- Returns true if the given addon entry (numeric addon/blizzard index)
+-- matches the current search filter by folder name or display title.
+local function AddonMatchesFilter(addonIdx, filterLower)
+	if filterLower == "" then return true end
+
+	local name, title
+	local origNumAddons = GetNumAddOns()
+	if addonIdx > origNumAddons then
+		local blizzName = ACP_BLIZZARD_ADDONS[(addonIdx - origNumAddons)]
+		name, title = GetAddOnInfo(blizzName)
+	else
+		name, title = GetAddOnInfo(addonIdx)
+	end
+
+	if not name then return false end
+
+	if title then
+		title = title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	end
+
+	if name:lower():find(filterLower, 1, true) then return true end
+	if title and title:lower():find(filterLower, 1, true) then return true end
+	return false
+end
+
+-- Rebuilds sortedAddonList (the list the FauxScrollFrame renders) from
+-- unfilteredAddonList, applying searchFilter. Category headers are kept
+-- only if at least one addon under them matches.
+function ACP:ApplySearchFilter()
+	for k in pairs(sortedAddonList) do
+		sortedAddonList[k] = nil
+	end
+
+	local filterLower = searchFilter:lower()
+
+	if filterLower == "" then
+		-- No active search: mirror the collapse-aware view as-is.
+		for _, entry in ipairs(collapsedViewList) do
+			table.insert(sortedAddonList, entry)
+		end
+		return
+	end
+
+	local pendingHeaderPos = nil
+
+	for _, entry in ipairs(unfilteredAddonList) do
+		if type(entry) == 'string' then
+			if pendingHeaderPos then
+				table.remove(sortedAddonList, pendingHeaderPos)
+			end
+			table.insert(sortedAddonList, entry)
+			pendingHeaderPos = #sortedAddonList
+		else
+			if AddonMatchesFilter(entry, filterLower) then
+				table.insert(sortedAddonList, entry)
+				pendingHeaderPos = nil
+			end
+		end
+	end
+
+	if pendingHeaderPos then
+		table.remove(sortedAddonList, pendingHeaderPos)
+	end
+end
+
+-- Called from the search EditBox's OnTextChanged.
+function ACP:SetSearchFilter(text)
+	searchFilter = text or ""
+	self:ApplySearchFilter()
+	local scrollFrame = _G[ACP_FRAME_NAME.."_ScrollFrame"]
+	if scrollFrame then
+		FauxScrollFrame_SetOffset(scrollFrame, 0)
+		scrollFrame:SetVerticalScroll(0)
+	end
+	self:AddonList_OnShow()
 end
 
 function ACP:SetMasterAddonBuilder(sorter)
@@ -1563,7 +1876,7 @@ function ACP:AddonList_OnShow(this)
 			local collapseIcon = _G["ACP_AddonListEntry"..i.."CollapseIcon"]
 
 
-			if type(addonIdx) == 'string' and not GetAddonIndex(addonIdx, true) then
+			if type(addonIdx) == 'string' then
 --				curr_category  = addonIdx
 				obj.addon = nil
 				obj.category = addonIdx
@@ -1582,27 +1895,14 @@ function ACP:AddonList_OnShow(this)
 				end
 				collapse:Show()
 			else
-			    if type(addonIdx) == 'string' then
-				    obj.category = addonIdx
---    				curr_category  = addonIdx
-    				if collapsedAddons[addonIdx] then
-    					collapseIcon:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomInButton-Up")
-    				else
-    					collapseIcon:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomOutButton-Up")
-    				end
-        			collapse:Show()
-				    securityButton:Hide()
-        			addonIdx = GetAddonIndex(addonIdx, true)
-                else
-    			    obj.category = nil
-					collapse:Hide()
+			    obj.category = nil
+				collapse:Hide()
 
-					if curr_category  == "" then
-    					securityButton:Show()
-    				else
-    				    securityButton:Hide()
-    			    end
-    			end
+				if curr_category  == "" then
+					securityButton:Show()
+				else
+				    securityButton:Hide()
+			    end
 				obj:Show()
 				headerText:Hide()
 				titleText:Show()
@@ -1686,7 +1986,9 @@ function ACP:AddonList_OnShow(this)
 				if addonIdx < origNumAddons and
 				    savedVar.ProtectedAddons[name] then
     					setSecurity(securityIcon,4)
-    					securityButton:Show()
+    					if not obj.category then
+    					    securityButton:Show()
+    					end
     					checkbox:Hide()
                 else
 --    				if (security == "SECURE") then

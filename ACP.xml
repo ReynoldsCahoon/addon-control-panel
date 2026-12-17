@@ -209,6 +209,42 @@
           </OnShow>
                 </Scripts>
             </Button>
+            <EditBox name="$parentSearchBox" inherits="InputBoxTemplate" autoFocus="false">
+                <Size>
+                    <AbsDimension x="120" y="20"/>
+                </Size>
+                <Anchors>
+                    <Anchor point="TOPRIGHT">
+                        <Offset>
+                            <AbsDimension x="-60" y="-25"/>
+                        </Offset>
+                    </Anchor>
+                </Anchors>
+                <Scripts>
+                    <OnEscapePressed>
+                        self:SetText("")
+                        self:ClearFocus()
+                    </OnEscapePressed>
+                    <OnEnterPressed>
+                        self:ClearFocus()
+                    </OnEnterPressed>
+                    <OnTextChanged>
+                        ACP:SetSearchFilter(self:GetText())
+                    </OnTextChanged>
+                    <OnShow>
+                        self:SetText("")
+                    </OnShow>
+                </Scripts>
+            </EditBox>
+            <FontString name="$parentSearchBoxLabel" inherits="GameFontNormalSmall" text="Search:">
+                <Anchors>
+                    <Anchor point="RIGHT" relativeTo="$parentSearchBox" relativePoint="LEFT">
+                        <Offset>
+                            <AbsDimension x="-4" y="0"/>
+                        </Offset>
+                    </Anchor>
+                </Anchors>
+            </FontString>
             <Button name="$parentDisableAll" inherits="UIPanelButtonTemplate" text="Disable All">
                 <Size>
                     <AbsDimension x="80" y="24"/>
