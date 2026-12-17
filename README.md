@@ -11,6 +11,20 @@ This branch (`hour-of-twilight`) is ACP 3.3.7, the last release for the 3.3.5 cl
 
 ## Installing
 
+### With the Hour of Twilight launcher (recommended)
+
+1. Copy this repository's address: `https://github.com/ReynoldsCahoon/addon-control-panel`
+2. In the launcher, open **Addons** and go to the **Third Party** tab.
+3. Paste the address into the box and click **Add source**.
+4. Under **ReynoldsCahoon/addon-control-panel**, click **Install** next to Addon Control Panel.
+5. Start the game and make sure ACP is ticked in the AddOns list on the character screen.
+
+The launcher picks the `hour-of-twilight` branch on its own.
+
+![Adding ACP as a third-party source in the Hour of Twilight launcher](docs/launcher.png)
+
+### Manual install
+
 1. On this page, click **Code**, then **Download ZIP**.
 2. Extract it and rename the folder to `ACP`.
 3. Move the `ACP` folder into `Interface/AddOns` inside your Hour of Twilight game folder.
