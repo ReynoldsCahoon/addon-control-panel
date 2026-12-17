@@ -203,7 +203,7 @@
                 <Anchors>
                     <Anchor point="TOPLEFT">
                         <Offset>
-                            <AbsDimension x="280" y="-22"/>
+                            <AbsDimension x="255" y="-22"/>
                         </Offset>
                     </Anchor>
                 </Anchors>
@@ -224,6 +224,20 @@
                         </Offset>
                     </Anchor>
                 </Anchors>
+                <Layers>
+                    <!-- HoT: moved here from <Frames>, where WoW does not create FontStrings -->
+                    <Layer level="OVERLAY">
+                        <FontString name="$parentLabel" inherits="GameFontNormalSmall" text="Search:">
+                            <Anchors>
+                                <Anchor point="RIGHT" relativePoint="LEFT">
+                                    <Offset>
+                                        <AbsDimension x="-8" y="0"/>
+                                    </Offset>
+                                </Anchor>
+                            </Anchors>
+                        </FontString>
+                    </Layer>
+                </Layers>
                 <Scripts>
                     <OnEscapePressed>
                         self:SetText("")
@@ -240,15 +254,6 @@
                     </OnShow>
                 </Scripts>
             </EditBox>
-            <FontString name="$parentSearchBoxLabel" inherits="GameFontNormalSmall" text="Search:">
-                <Anchors>
-                    <Anchor point="RIGHT" relativeTo="$parentSearchBox" relativePoint="LEFT">
-                        <Offset>
-                            <AbsDimension x="-4" y="0"/>
-                        </Offset>
-                    </Anchor>
-                </Anchors>
-            </FontString>
             <Button name="$parentDisableAll" inherits="UIPanelButtonTemplate" text="Disable All">
                 <Size>
                     <AbsDimension x="80" y="24"/>
