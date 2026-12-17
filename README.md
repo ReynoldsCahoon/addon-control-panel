@@ -2,6 +2,8 @@
 
 Manage your addons in game, without logging out. ACP adds an **AddOns** button to the game menu (press Esc) that opens a list of your addons where you can turn them on and off, load some immediately, and save groups of addons as sets.
 
+![The ACP panel on Hour of Twilight, grouped by name](docs/panel.jpg)
+
 This branch (`hour-of-twilight`) is ACP 3.3.7, the last release for the 3.3.5 client, with these additions:
 
 - A search box and stricter grouping of multi-part addons, from Angelouss's 3.3.5 mod.
