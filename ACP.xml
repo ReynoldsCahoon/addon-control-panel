@@ -155,6 +155,8 @@
             GameMenuFrame:SetHeight(GameMenuFrame:GetHeight()+25);
             </OnLoad>-->
             <OnShow>
+            -- HoT: HoT's game menu is one column; lay it out there instead
+            if ACP_HoT_LayoutGameMenu() then return end
             GameMenuFrame:SetHeight(GameMenuFrame:GetHeight()+25);
             
             local point, relativeTo, relativePoint, x, y= GameMenuButtonMacros:GetPoint(1);
@@ -166,6 +168,8 @@
             GameMenuButtonMacros:SetPoint("TOP",self,"BOTTOM",0,-1);
         </OnShow>
             <OnHide>
+            -- HoT: the HoT layout sets an absolute height on every show
+            if gamemenuSettings then return end
             GameMenuFrame:SetHeight(GameMenuFrame:GetHeight()-25);
         </OnHide>
             <OnClick>

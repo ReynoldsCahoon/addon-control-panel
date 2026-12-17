@@ -468,7 +468,37 @@ end
 local ACP_ADDON_NAME = "ACP"
 local ACP_FRAME_NAME = "ACP_AddonList"
 local playerClass = nil
+-- HoT: Hour of Twilight is classless. The class set is the player's archetype (picked by their first
+-- talent point), or Timewalker before that. UnitClass("player") can be a stale WotLK class, so it is
+-- used only off HoT.
+local function HoT_PlayerClassName()
+	if type(GetUnitSubclass) == "function" then
+		local id = GetUnitSubclass("player")
+		return (GetTimewalkerSubclassStr and id and GetTimewalkerSubclassStr(id)) or "Timewalker"
+	end
+	return (UnitClass("player"))
+end
 local ACP_SET_SIZE = 10
+
+-- HoT: HoT hides the stock option buttons and anchors the rest to the top of GameMenuFrame, so the
+-- AddOns button is placed in that column (under Settings) instead of chained under Macros.
+-- Returns nil off HoT, where the stock layout in ACP.xml applies.
+function ACP_HoT_LayoutGameMenu()
+	if not gamemenuSettings then return end
+	local order = { gamemenuSettings, GameMenuButtonAddOns, GameMenuButtonMacros,
+	                GameMenuButtonLogout, GameMenuButtonQuit, GameMenuButtonContinue }
+	local y = -34
+	for _, b in ipairs(order) do
+		if b then
+			if b == GameMenuButtonContinue then y = y - 15 end
+			b:ClearAllPoints()
+			b:SetPoint("TOP", GameMenuFrame, "TOP", 0, y)
+			y = y - (b:GetHeight() + 2)
+		end
+	end
+	GameMenuFrame:SetHeight(-y + 14)
+	return true
+end
 local ACP_MAXADDONS = 20
 local ACP_DefaultSet = {}
 local ACP_DEFAULT_SET = 0
@@ -497,6 +527,10 @@ local ACP_BLIZZARD_ADDONS = {
 	"Blizzard_TradeSkillUI",
 	"Blizzard_TrainerUI",
 }
+-- HoT: don't list Blizzard's load-on-demand UI modules; several are replaced on HoT and none can be disabled
+if type(GetUnitSubclass) == "function" then
+	ACP_BLIZZARD_ADDONS = {}
+end
 local NUM_BLIZZARD_ADDONS = #ACP_BLIZZARD_ADDONS
 ACP.ACP_BLIZZARD_ADDONS = ACP_BLIZZARD_ADDONS
 local enabledList -- Used to prevent recursive loop in EnableAddon.
@@ -564,6 +598,9 @@ function ACP:OnLoad(this)
 	self.frame = _G[ACP_FRAME_NAME]
 
 	GameMenuButtonAddOns:SetText(L["AddOns"])
+	-- HoT: HoT lays the game menu out as one column under its Settings button; keep that layout
+	GameMenuFrame:HookScript("OnShow", ACP_HoT_LayoutGameMenu)
+	GameMenuButtonLogout:HookScript("OnShow", ACP_HoT_LayoutGameMenu)
 
 	for i=1, ACP_MAXADDONS do
 		local button = _G[ACP_FRAME_NAME.."Entry"..i.."LoadNow"]
@@ -696,7 +733,7 @@ function ACP:OnLoad(this)
 	this:RegisterEvent("VARIABLES_LOADED")
 	this:RegisterEvent("ADDON_LOADED")
 
-	playerClass, _ = UnitClass("player")
+	playerClass = HoT_PlayerClassName() -- HoT: archetype, not the WotLK class
 
 
 	SlashCmdList["ACP"] = self.SlashHandler
@@ -1032,7 +1069,7 @@ addonListBuilders[ACE2] = function()
 		prevCategory = category
 	end
 
-	table.insert(t, "Blizzard")
+	if NUM_BLIZZARD_ADDONS > 0 then table.insert(t, "Blizzard") end -- HoT: no empty Blizzard heading
 
 	for i=1, NUM_BLIZZARD_ADDONS do
 		table.insert(t, numAddons+i)
@@ -1093,7 +1130,7 @@ addonListBuilders[AUTHOR] = function()
 		prevCategory = category
 	end
 
-	table.insert(t, "Blizzard")
+	if NUM_BLIZZARD_ADDONS > 0 then table.insert(t, "Blizzard") end -- HoT: no empty Blizzard heading
 
 	for i=1, NUM_BLIZZARD_ADDONS do
 		table.insert(t, numAddons+i)
@@ -1179,7 +1216,7 @@ addonListBuilders[SEPARATE_LOD_LIST] = function()
 
 	table.insert(masterAddonList, nonlods)
 	table.insert(masterAddonList, lods)
-    table.insert(masterAddonList, blizz)
+    if NUM_BLIZZARD_ADDONS > 0 then table.insert(masterAddonList, blizz) end -- HoT: no empty Blizzard heading
 end
 
 
@@ -1295,7 +1332,7 @@ addonListBuilders[GROUP_BY_NAME] = function()
 
 
 	table.insert(masterAddonList, libs)
-    table.insert(masterAddonList, blizz)
+    if NUM_BLIZZARD_ADDONS > 0 then table.insert(masterAddonList, blizz) end -- HoT: no empty Blizzard heading
 end
 
 
@@ -2049,6 +2086,8 @@ function ACP:SetDropDown_Populate(level)
 	if not savedVar then return end
 
 	if level == 1 then
+		-- HoT: the archetype arrives after login and changes with the first talent point or a reset
+		playerClass = HoT_PlayerClassName()
 
 		local info, count, name
 		for i = 1, 	ACP_SET_SIZE do
